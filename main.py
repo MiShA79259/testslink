@@ -1,35 +1,38 @@
 import asyncio
 from aiogram import Bot, Dispatcher, types
-from aiogram.utils import executor
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.filters import CommandStart
 
 from config import BOT_TOKEN, CHANNEL_1, CHANNEL_2
 from db import save_user, get_user
 from sheets import update_sheet
 
 bot = Bot(token=BOT_TOKEN)
-dp = Dispatcher(bot)
+dp = Dispatcher()
 
 
-@dp.message_handler(commands=['start'])
+@dp.message(CommandStart(deep_link=True))
 async def start(message: types.Message):
-    tag = message.get_args()
+    args = message.text.split(" ")
+    tag = args[1] if len(args) > 1 else "no_tag"
+
     user_id = message.from_user.id
 
     save_user(user_id, tag)
-
     update_sheet(tag, "Переходы")
 
-    kb = types.InlineKeyboardMarkup()
-    kb.add(types.InlineKeyboardButton("Перейти в канал", url=CHANNEL_1))
-    kb.add(types.InlineKeyboardButton("Я подписался", callback_data="sub1"))
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Перейти в канал", url=CHANNEL_1)],
+        [InlineKeyboardButton(text="Я подписался", callback_data="sub1")]
+    ])
 
     await message.answer(
-        "Подпишись на канал 👇\n\nПосле этого нажми кнопку ниже",
+        "Подпишись на канал 👇\n\nПосле этого нажми кнопку",
         reply_markup=kb
     )
 
 
-@dp.callback_query_handler(lambda c: c.data == "sub1")
+@dp.callback_query(lambda c: c.data == "sub1")
 async def sub1(callback: types.CallbackQuery):
     user = get_user(callback.from_user.id)
 
@@ -40,7 +43,7 @@ async def sub1(callback: types.CallbackQuery):
         update_sheet(user["tag"], "Подписки")
         user["sub1"] = True
 
-    await callback.answer("Отлично 👍")
+    await callback.answer("Ок 👍")
 
     asyncio.create_task(send_second(callback.from_user.id))
 
@@ -48,18 +51,19 @@ async def sub1(callback: types.CallbackQuery):
 async def send_second(user_id):
     await asyncio.sleep(300)
 
-    kb = types.InlineKeyboardMarkup()
-    kb.add(types.InlineKeyboardButton("Перейти во второй канал", url=CHANNEL_2))
-    kb.add(types.InlineKeyboardButton("Я подписался", callback_data="sub2"))
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Перейти во второй канал", url=CHANNEL_2)],
+        [InlineKeyboardButton(text="Я подписался", callback_data="sub2")]
+    ])
 
     await bot.send_message(
         user_id,
-        "🔥 Подпишись на второй канал и нажми кнопку",
+        "🔥 Подпишись на второй канал",
         reply_markup=kb
     )
 
 
-@dp.callback_query_handler(lambda c: c.data == "sub2")
+@dp.callback_query(lambda c: c.data == "sub2")
 async def sub2(callback: types.CallbackQuery):
     user = get_user(callback.from_user.id)
 
@@ -73,5 +77,9 @@ async def sub2(callback: types.CallbackQuery):
     await callback.answer("Готово 🚀")
 
 
+async def main():
+    await dp.start_polling(bot)
+
+
 if __name__ == "__main__":
-    executor.start_polling(dp)
+    asyncio.run(main())
